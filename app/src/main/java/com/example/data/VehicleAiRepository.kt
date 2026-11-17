@@ -8,8 +8,10 @@ import com.example.model.VehicleScanResult
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -20,19 +22,19 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 private const val TAG = "VehicleAiRepo"
-private const val AI_TIMEOUT_MS = 60_000L
-private const val MAX_IMAGE_DIM = 1280
+const val VEHICLE_SCAN_TIMEOUT_MS = 90_000L
+private const val MAX_IMAGE_DIM = 768
 
 class VehicleAiRepository {
 
     private val similarVehicleSchema = Schema.obj(
         properties = mapOf(
-            "make" to Schema.string(description = "Manufacturer of the comparable vehicle"),
-            "model" to Schema.string(description = "Model name of the comparable vehicle"),
-            "year" to Schema.string(description = "Typical comparable model year or range"),
-            "reason" to Schema.string(description = "Brief reason why this vehicle is comparable"),
-            "estimatedMarketValue" to Schema.string(description = "Typical used/market price range in USD"),
-            "fuelEfficiency" to Schema.string(description = "Typical MPG or MPGe rating")
+            "make" to Schema.string(description = "Manufacturer"),
+            "model" to Schema.string(description = "Model name"),
+            "year" to Schema.string(description = "Comparable model year or range"),
+            "reason" to Schema.string(description = "Concise 6-12 word reason why comparable"),
+            "estimatedMarketValue" to Schema.string(description = "Typical USD price range"),
+            "fuelEfficiency" to Schema.string(description = "Typical MPG or MPGe")
         )
     )
 
@@ -43,17 +45,17 @@ class VehicleAiRepository {
             "year" to Schema.string(description = "Detected model year or tight year range (e.g., 2023 or 2021-2023)"),
             "trim" to Schema.string(description = "Likely trim or body style (e.g., XLE AWD SUV)"),
             "confidence" to Schema.string(description = "Confidence level and percentage (e.g., High (92%))"),
-            "estimatedMarketValue" to Schema.string(description = "Estimated current market value range in USD (e.g., $28,400 - $33,900)"),
-            "fuelEfficiency" to Schema.string(description = "Average fuel efficiency (e.g., 28 MPG City / 35 MPG Hwy / 31 MPG Combined, or EV MPGe + range)"),
+            "estimatedMarketValue" to Schema.string(description = "Estimated US market value range in USD (e.g., $28,400 - $33,900)"),
+            "fuelEfficiency" to Schema.string(description = "Average fuel efficiency (e.g., 28 City / 35 Hwy / 31 Comb MPG, or MPGe + range)"),
             "fuelType" to Schema.string(description = "Powertrain / fuel type (e.g., Regular Gasoline, Hybrid, Electric)"),
             "tireSize" to Schema.string(description = "Standard OEM tire size(s) (e.g., 225/60R18)"),
-            "oilType" to Schema.string(description = "Recommended oil viscosity and capacity, or N/A (Electric Drive) for EVs"),
-            "wiperType" to Schema.string(description = "Windshield wiper blade lengths and connector type (e.g., 26\" / 16\" J-Hook Beam)"),
-            "batteryType" to Schema.string(description = "12V battery group size and CCA (e.g., Group 47 (H5) AGM • 600 CCA)"),
-            "summary" to Schema.string(description = "1-2 sentence identification note citing visual cues observed in the image"),
+            "oilType" to Schema.string(description = "Recommended oil viscosity & capacity, or N/A (Electric Drive) for EVs"),
+            "wiperType" to Schema.string(description = "Windshield wiper blade lengths & connector type (e.g., 26\" / 16\" J-Hook Beam)"),
+            "batteryType" to Schema.string(description = "12V battery group size & CCA (e.g., Group 47 (H5) AGM • 600 CCA)"),
+            "summary" to Schema.string(description = "Concise 1-sentence ID note citing visible design cues"),
             "similarVehicles" to Schema.array(
                 items = similarVehicleSchema,
-                description = "3 to 4 similar competing vehicles in the same class and price bracket"
+                description = "2 to 3 similar competing vehicles in the same segment and price bracket"
             )
         )
     )
@@ -61,10 +63,10 @@ class VehicleAiRepository {
     private val scanResponseSchema = Schema.obj(
         properties = mapOf(
             "isVehicleDetected" to Schema.boolean(description = "True if one or more motor vehicles are clearly visible"),
-            "scanNotice" to Schema.string(description = "Helpful notice if no vehicle is detected or image is ambiguous, otherwise empty string"),
+            "scanNotice" to Schema.string(description = "Brief notice if no vehicle is detected or image is ambiguous, else empty string"),
             "detectedVehicles" to Schema.array(
                 items = detectedVehicleSchema,
-                description = "List of up to 3 detected vehicles ordered by visual prominence"
+                description = "Primary visible vehicle, or up to 2 if multiple distinct vehicles are clearly prominent"
             )
         )
     )
@@ -75,6 +77,9 @@ class VehicleAiRepository {
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = scanResponseSchema
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.LOW
+                }
             }
         )
     }
@@ -85,37 +90,54 @@ class VehicleAiRepository {
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = detectedVehicleSchema
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.LOW
+                }
             }
         )
     }
 
     suspend fun scanVehicleImage(bitmap: Bitmap): VehicleScanResult {
+        val startMs = System.currentTimeMillis()
         val scaledBitmap = withContext(Dispatchers.Default) {
             downscaleIfNeeded(bitmap)
         }
+        Log.d(TAG, "Starting scan with bitmap ${scaledBitmap.width}x${scaledBitmap.height}")
 
         val prompt = """
-            Analyze this image and identify every visible motor vehicle (up to 3 most prominent vehicles).
-            If no vehicle is visible or the photo is too blurry/obscured to identify any vehicle, set isVehicleDetected to false, explain concisely in scanNotice, and return an empty detectedVehicles array.
-            For each detected vehicle, provide accurate, practical automotive intelligence:
-            - Make, Model, estimated Year (or tight generation year range), and likely Trim/Body Style.
-            - Estimated current US market value range.
-            - Average fuel efficiency ratings (City / Highway / Combined MPG, or MPGe and range for EVs) and Fuel Type.
-            - Standard OEM Tire Size, recommended Engine Oil Type & viscosity (or Electric Drive note for EVs), Windshield Wiper Blade sizes & hook/connector type, and 12V Battery group size & CCA.
-            - 3 to 4 similar vehicles in the same segment with brief comparison reasons, estimated market values, and fuel efficiency.
+            Identify the primary visible motor vehicle in this photo (or up to 2 if multiple vehicles are clearly prominent in the foreground).
+            If no vehicle is clearly identifiable, set isVehicleDetected to false, write a short tip in scanNotice, and return an empty detectedVehicles array.
+            For each detected vehicle, provide concise, accurate US specs:
+            - Make, Model, Year (or tight generation range), Trim/Body Style, Confidence.
+            - Estimated US market value range, Fuel Type, and City/Hwy/Combined MPG (or MPGe + range for EVs).
+            - OEM Tire Size, Engine Oil Type & viscosity (or Electric Drive note), Windshield Wiper sizes & connector, 12V Battery group & CCA.
+            - 2 to 3 similar vehicles in the same segment with brief reasons, market values, and fuel efficiency.
         """.trimIndent()
 
-        val response = withTimeout(AI_TIMEOUT_MS) {
-            scanModel.generateContent(
+        val rawJson = withTimeout(VEHICLE_SCAN_TIMEOUT_MS) {
+            val builder = StringBuilder()
+            var loggedFirstChunk = false
+            scanModel.generateContentStream(
                 content {
                     image(scaledBitmap)
                     text(prompt)
                 }
-            )
+            ).collect { chunk ->
+                val text = chunk.text.orEmpty()
+                if (text.isNotEmpty()) {
+                    if (!loggedFirstChunk) {
+                        loggedFirstChunk = true
+                        Log.d(TAG, "First scan chunk arrived in ${System.currentTimeMillis() - startMs}ms")
+                    }
+                    builder.append(text)
+                }
+            }
+            builder.toString().trim()
         }
 
-        val rawJson = response.text
-        if (rawJson.isNullOrBlank()) {
+        Log.d(TAG, "Vehicle scan stream completed in ${System.currentTimeMillis() - startMs}ms (${rawJson.length} chars)")
+
+        if (rawJson.isBlank()) {
             throw IllegalStateException("Vehicle scanner returned an empty response.")
         }
 
@@ -124,24 +146,30 @@ class VehicleAiRepository {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to parse vehicle scan JSON", e)
+            Log.e(TAG, "Failed to parse vehicle scan JSON: ${rawJson.take(300)}", e)
             throw IllegalStateException("Could not parse vehicle details. Please try scanning again.")
         }
     }
 
     suspend fun lookupVehicleSpecs(make: String, model: String, year: String): DetectedVehicle {
+        val startMs = System.currentTimeMillis()
         val prompt = """
-            Provide complete automotive market value, fuel efficiency, maintenance specs, and similar vehicles for:
+            Provide concise automotive market value, fuel efficiency, maintenance specs, and 2 to 3 similar vehicles for:
             $year $make $model.
-            Include accurate OEM tire size, engine oil viscosity and approximate capacity (or Electric Drive note if EV), wiper blade sizes and attachment type, 12V battery group size & CCA, estimated US market value range, City/Highway/Combined MPG (or MPGe), and 3 to 4 similar comparable vehicles.
+            Include OEM tire size, engine oil viscosity & capacity (or Electric Drive note for EVs), wiper blade sizes & connector, 12V battery group & CCA, US market value range, and City/Hwy/Combined MPG (or MPGe).
         """.trimIndent()
 
-        val response = withTimeout(AI_TIMEOUT_MS) {
-            lookupModel.generateContent(prompt)
+        val rawJson = withTimeout(VEHICLE_SCAN_TIMEOUT_MS) {
+            val builder = StringBuilder()
+            lookupModel.generateContentStream(prompt).collect { chunk ->
+                builder.append(chunk.text.orEmpty())
+            }
+            builder.toString().trim()
         }
 
-        val rawJson = response.text
-        if (rawJson.isNullOrBlank()) {
+        Log.d(TAG, "Vehicle lookup completed in ${System.currentTimeMillis() - startMs}ms")
+
+        if (rawJson.isBlank()) {
             throw IllegalStateException("Model returned an empty specification response.")
         }
 
@@ -150,7 +178,7 @@ class VehicleAiRepository {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to parse similar vehicle JSON", e)
+            Log.e(TAG, "Failed to parse similar vehicle JSON: ${rawJson.take(300)}", e)
             throw IllegalStateException("Could not load specifications for $year $make $model.")
         }
     }

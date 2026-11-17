@@ -101,7 +101,6 @@ import com.example.viewmodel.ScanUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.nio.ByteBuffer
 
 private const val TAG = "VehiclueScanScreen"
 
@@ -257,6 +256,7 @@ private fun LiveCameraScannerView(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
     var cameraAvailable by remember { mutableStateOf(true) }
     var isCapturing by remember { mutableStateOf(false) }
 
@@ -398,11 +398,17 @@ private fun LiveCameraScannerView(
                         ContextCompat.getMainExecutor(context),
                         object : ImageCapture.OnImageCapturedCallback() {
                             override fun onCaptureSuccess(image: ImageProxy) {
-                                val bmp = imageProxyToBitmap(image)
+                                val buffer = image.planes[0].buffer
+                                val bytes = ByteArray(buffer.remaining())
+                                buffer.get(bytes)
+                                val rotation = image.imageInfo.rotationDegrees
                                 image.close()
-                                isCapturing = false
-                                if (bmp != null) {
-                                    onBitmapCaptured(bmp)
+                                scope.launch {
+                                    val bmp = decodeAndScaleJpegBytes(bytes, rotation)
+                                    isCapturing = false
+                                    if (bmp != null) {
+                                        onBitmapCaptured(bmp)
+                                    }
                                 }
                             }
 
@@ -544,6 +550,21 @@ private fun AnalyzingVehicleView(
     bitmap: Bitmap,
     modifier: Modifier = Modifier
 ) {
+    var elapsedSeconds by remember { mutableStateOf(0) }
+    LaunchedEffect(bitmap) {
+        elapsedSeconds = 0
+        while (true) {
+            kotlinx.coroutines.delay(1_000L)
+            elapsedSeconds += 1
+        }
+    }
+
+    val statusText = when {
+        elapsedSeconds < 4 -> stringResource(R.string.analyzing_vehicle)
+        elapsedSeconds < 12 -> "Identifying make, model & valuation… (${elapsedSeconds}s)"
+        else -> "Gathering maintenance & similar models… (${elapsedSeconds}s)"
+    }
+
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(24.dp))
@@ -582,7 +603,7 @@ private fun AnalyzingVehicleView(
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
-                    text = stringResource(R.string.analyzing_vehicle),
+                    text = statusText,
                     style = MaterialTheme.typography.titleSmall,
                     color = PureWhite
                 )
@@ -817,21 +838,28 @@ private fun ScanResultContent(
     }
 }
 
-private fun imageProxyToBitmap(image: ImageProxy): Bitmap? {
-    return try {
-        val buffer: ByteBuffer = image.planes[0].buffer
-        val bytes = ByteArray(buffer.remaining())
-        buffer.get(bytes)
-        val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
-        val rotation = image.imageInfo.rotationDegrees
-        if (rotation != 0) {
-            val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
+private suspend fun decodeAndScaleJpegBytes(
+    bytes: ByteArray,
+    rotationDegrees: Int
+): Bitmap? = withContext(Dispatchers.Default) {
+    try {
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, boundsOpts)
+        val maxDim = maxOf(boundsOpts.outWidth, boundsOpts.outHeight)
+        var sampleSize = 1
+        while (maxDim / sampleSize > 1024) {
+            sampleSize *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts) ?: return@withContext null
+        if (rotationDegrees != 0) {
+            val matrix = Matrix().apply { postRotate(rotationDegrees.toFloat()) }
             Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
         } else {
             raw
         }
     } catch (e: Exception) {
-        Log.e(TAG, "Failed to decode ImageProxy", e)
+        Log.e(TAG, "Failed to decode captured JPEG", e)
         null
     }
 }
@@ -845,7 +873,7 @@ private suspend fun loadScaledBitmapFromUri(context: Context, uri: Uri): Bitmap?
             }
             val maxDim = maxOf(options.outWidth, options.outHeight)
             var sampleSize = 1
-            while (maxDim / sampleSize > 1600) {
+            while (maxDim / sampleSize > 1024) {
                 sampleSize *= 2
             }
             val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }

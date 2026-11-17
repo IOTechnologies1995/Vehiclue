@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.SavedVehicleRepository
+import com.example.data.VEHICLE_SCAN_TIMEOUT_MS
 import com.example.data.VehicleAiRepository
 import com.example.model.DetectedVehicle
 import com.example.model.SavedVehicle
@@ -13,6 +14,7 @@ import com.example.model.UiState
 import com.example.model.VehicleScanResult
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -73,6 +75,9 @@ class VehiclueViewModel(
     private val _garageFilter = MutableStateFlow(GarageFilter.ALL)
     val garageFilter: StateFlow<GarageFilter> = _garageFilter.asStateFlow()
 
+    private var scanJob: Job? = null
+    private var similarLookupJob: Job? = null
+
     val savedVehiclesState: StateFlow<UiState<List<SavedVehicle>>> =
         savedRepository.observeSavedVehicles(currentUserId)
             .map<List<SavedVehicle>, UiState<List<SavedVehicle>>> { list ->
@@ -120,7 +125,8 @@ class VehiclueViewModel(
         )
 
     fun scanVehicleBitmap(bitmap: Bitmap) {
-        viewModelScope.launch {
+        scanJob?.cancel()
+        scanJob = viewModelScope.launch {
             _scanState.value = ScanUiState.Analyzing(bitmap)
             try {
                 val result = aiRepository.scanVehicleImage(bitmap)
@@ -138,9 +144,10 @@ class VehiclueViewModel(
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Vehicle scan timed out", e)
+                val seconds = VEHICLE_SCAN_TIMEOUT_MS / 1000L
                 _scanState.value = ScanUiState.Error(
                     bitmap,
-                    "Scan timed out after 60 seconds. Check your connection and try again."
+                    "Scan timed out after $seconds seconds. Check your connection and try again."
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -162,6 +169,8 @@ class VehiclueViewModel(
     }
 
     fun resetScan() {
+        scanJob?.cancel()
+        scanJob = null
         _scanState.value = ScanUiState.Idle
     }
 
@@ -195,7 +204,8 @@ class VehiclueViewModel(
         val title = listOf(similar.year, similar.make, similar.model)
             .filter { it.isNotBlank() }
             .joinToString(" ")
-        viewModelScope.launch {
+        similarLookupJob?.cancel()
+        similarLookupJob = viewModelScope.launch {
             _similarLookupState.value = SimilarLookupState.Loading(title)
             try {
                 val fullSpecs = aiRepository.lookupVehicleSpecs(
@@ -224,6 +234,8 @@ class VehiclueViewModel(
     }
 
     fun dismissSimilarLookup() {
+        similarLookupJob?.cancel()
+        similarLookupJob = null
         _similarLookupState.value = SimilarLookupState.Idle
     }
 
