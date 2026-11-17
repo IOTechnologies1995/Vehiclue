@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">Vehiclue</string>
+    <string name="tagline">Instant AI Vehicle Intelligence</string>
+    <string name="nav_scan">Scan</string>
+    <string name="nav_saved">Garage</string>
+    <string name="sign_in_title">Unlock Your Vehicle Scanner</string>
+    <string name="sign_in_subtitle">Sign in with Google to scan vehicles with AI, inspect maintenance specs, and sync your Saved Garage across devices.</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_out">Sign Out</string>
+    <string name="camera_permission_title">Camera Access for Live Scanning</string>
+    <string name="camera_permission_rationale">Allow camera access to aim the Vehiclue viewfinder at any car, truck, or SUV, or pick a photo directly from your gallery.</string>
+    <string name="grant_camera">Enable Camera</string>
+    <string name="pick_photo">Gallery</string>
+    <string name="capture_scan">Scan Vehicle</string>
+    <string name="analyzing_vehicle">Analyzing vehicle telemetry &amp; specs…</string>
+    <string name="save_search">Save Search</string>
+    <string name="saved_badge">Saved</string>
+    <string name="similar_vehicles">Similar Vehicles</string>
+    <string name="empty_garage_title">Your Saved Garage is Empty</string>
+    <string name="empty_garage_subtitle">Scan a vehicle on the Scan tab and tap Save Search to store market value, MPG, tire, oil, wiper, and battery specs here.</string>
+</resources>

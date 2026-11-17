@@ -1,0 +1,143 @@
+{
+  "entities": {
+    "SimilarVehicle": {
+      "title": "SimilarVehicle",
+      "description": "A comparable vehicle model suggested for a scanned vehicle.",
+      "type": "object",
+      "properties": {
+        "make": {
+          "type": "string",
+          "description": "Manufacturer name of the similar vehicle."
+        },
+        "model": {
+          "type": "string",
+          "description": "Model name of the similar vehicle."
+        },
+        "year": {
+          "type": "string",
+          "description": "Model year or range."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why this vehicle is comparable to the scanned vehicle."
+        },
+        "estimatedMarketValue": {
+          "type": "string",
+          "description": "Estimated market value range."
+        },
+        "fuelEfficiency": {
+          "type": "string",
+          "description": "Average fuel efficiency rating."
+        }
+      },
+      "required": ["make", "model", "year", "reason", "estimatedMarketValue", "fuelEfficiency"]
+    },
+    "SavedVehicle": {
+      "title": "SavedVehicle",
+      "description": "A saved vehicle scan record owned by an authenticated user. Note: clients must submit FieldValue.serverTimestamp() for createdAt and updatedAt.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID of the authenticated owner."
+        },
+        "make": {
+          "type": "string",
+          "description": "Vehicle manufacturer (e.g. Porsche, Toyota)."
+        },
+        "model": {
+          "type": "string",
+          "description": "Vehicle model name (e.g. 911 Carrera, RAV4)."
+        },
+        "year": {
+          "type": "string",
+          "description": "Detected vehicle model year or range."
+        },
+        "trim": {
+          "type": "string",
+          "description": "Detected trim or body style."
+        },
+        "estimatedMarketValue": {
+          "type": "string",
+          "description": "Estimated market value range."
+        },
+        "fuelEfficiency": {
+          "type": "string",
+          "description": "Average fuel efficiency ratings (City / Hwy / Combined or MPGe)."
+        },
+        "fuelType": {
+          "type": "string",
+          "description": "Fuel or powertrain type."
+        },
+        "tireSize": {
+          "type": "string",
+          "description": "Standard OEM tire size specification."
+        },
+        "oilType": {
+          "type": "string",
+          "description": "Recommended engine oil viscosity and capacity or EV note."
+        },
+        "wiperType": {
+          "type": "string",
+          "description": "Recommended windshield wiper blade sizes and attachment type."
+        },
+        "batteryType": {
+          "type": "string",
+          "description": "Recommended 12V battery group size / CCA or HV info."
+        },
+        "summary": {
+          "type": "string",
+          "description": "Concise visual identification summary."
+        },
+        "confidence": {
+          "type": "string",
+          "description": "Detection confidence indicator."
+        },
+        "userNote": {
+          "type": "string",
+          "description": "Optional user note for this saved vehicle."
+        },
+        "similarVehicles": {
+          "type": "array",
+          "description": "Up to 6 comparable vehicle models."
+        },
+        "starred": {
+          "type": "boolean",
+          "description": "Whether the user starred/pinned this saved vehicle."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "make",
+        "model",
+        "year",
+        "estimatedMarketValue",
+        "fuelEfficiency",
+        "tireSize",
+        "oilType",
+        "wiperType",
+        "batteryType",
+        "similarVehicles",
+        "starred",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/savedVehicles/{vehicleId}": {
+      "schema": { "$ref": "#/entities/SavedVehicle" },
+      "description": "Per-user saved vehicle scan records and specifications."
+    }
+  }
+}

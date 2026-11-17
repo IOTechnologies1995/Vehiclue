@@ -1,0 +1,95 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidSavedVehicle(data, userId) {
+      return isBoundedString(data.userId, 1, 128) &&
+             data.userId == userId &&
+             isBoundedString(data.make, 1, 80) &&
+             isBoundedString(data.model, 1, 100) &&
+             isBoundedString(data.year, 1, 40) &&
+             (!('trim' in data) || isBoundedString(data.trim, 0, 100)) &&
+             isBoundedString(data.estimatedMarketValue, 1, 100) &&
+             isBoundedString(data.fuelEfficiency, 1, 150) &&
+             (!('fuelType' in data) || isBoundedString(data.fuelType, 0, 60)) &&
+             isBoundedString(data.tireSize, 1, 120) &&
+             isBoundedString(data.oilType, 1, 120) &&
+             isBoundedString(data.wiperType, 1, 120) &&
+             isBoundedString(data.batteryType, 1, 120) &&
+             (!('summary' in data) || isBoundedString(data.summary, 0, 500)) &&
+             (!('confidence' in data) || isBoundedString(data.confidence, 0, 60)) &&
+             (!('userNote' in data) || isBoundedString(data.userNote, 0, 300)) &&
+             data.similarVehicles is list &&
+             data.similarVehicles.size() <= 6 &&
+             (data.similarVehicles.size() == 0 || data.similarVehicles[0] is map) &&
+             data.starred is bool &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/savedVehicles/{vehicleId} {
+      allow get: if isOwner(userId) && isValidId(vehicleId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(vehicleId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'make', 'model', 'year',
+                         'estimatedMarketValue', 'fuelEfficiency',
+                         'tireSize', 'oilType', 'wiperType', 'batteryType',
+                         'similarVehicles', 'starred', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'make', 'model', 'year', 'trim',
+                         'estimatedMarketValue', 'fuelEfficiency', 'fuelType',
+                         'tireSize', 'oilType', 'wiperType', 'batteryType',
+                         'summary', 'confidence', 'userNote',
+                         'similarVehicles', 'starred', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidSavedVehicle(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(vehicleId) &&
+                       isValidSavedVehicle(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         incoming().diff(existing()).affectedKeys().hasOnly(['starred', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['userNote', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['userNote', 'starred', 'updatedAt'])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(vehicleId);
+    }
+  }
+}

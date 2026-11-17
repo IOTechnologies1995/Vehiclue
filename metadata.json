@@ -1,0 +1,6 @@
+{
+  "name": "Vehiclue",
+  "description": "Scan any vehicle photo to identify make, model, year, estimated market value, fuel efficiency, maintenance specs, similar vehicles, and save your scan history.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
