@@ -49,6 +49,7 @@ import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -114,6 +115,7 @@ fun ScanScreen(
     onSelectDetectedVehicle: (Int) -> Unit,
     onSaveVehicle: (DetectedVehicle, String) -> Unit,
     onInspectSimilarVehicle: (SimilarVehicle) -> Unit,
+    onOpenManualSearch: () -> Unit,
     onResetScan: () -> Unit,
     onAccountClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -186,6 +188,7 @@ fun ScanScreen(
                     LiveCameraScannerView(
                         onBitmapCaptured = onBitmapCaptured,
                         onPickFromGallery = launchGalleryPicker,
+                        onOpenManualSearch = onOpenManualSearch,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
@@ -197,6 +200,7 @@ fun ScanScreen(
                             permissionLauncher.launch(Manifest.permission.CAMERA)
                         },
                         onPickFromGallery = launchGalleryPicker,
+                        onOpenManualSearch = onOpenManualSearch,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
@@ -208,6 +212,7 @@ fun ScanScreen(
             is ScanUiState.Analyzing -> {
                 AnalyzingVehicleView(
                     bitmap = scanState.previewBitmap,
+                    customLabel = scanState.analyzingLabel,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
@@ -222,6 +227,7 @@ fun ScanScreen(
                     message = scanState.notice,
                     onRetry = onResetScan,
                     onPickFromGallery = launchGalleryPicker,
+                    onOpenManualSearch = onOpenManualSearch,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
@@ -236,6 +242,7 @@ fun ScanScreen(
                     message = scanState.message,
                     onRetry = onResetScan,
                     onPickFromGallery = launchGalleryPicker,
+                    onOpenManualSearch = onOpenManualSearch,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
@@ -252,6 +259,7 @@ fun ScanScreen(
 private fun LiveCameraScannerView(
     onBitmapCaptured: (Bitmap) -> Unit,
     onPickFromGallery: () -> Unit,
+    onOpenManualSearch: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -362,17 +370,19 @@ private fun LiveCameraScannerView(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Shutter + Gallery Controls
+        // Shutter + Gallery + Manual Search Controls
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             OutlinedButton(
                 onClick = onPickFromGallery,
+                contentPadding = PaddingValues(horizontal = 10.dp),
                 modifier = Modifier
+                    .weight(1f)
                     .height(52.dp)
                     .testTag("pick_photo_button"),
                 shape = RoundedCornerShape(16.dp),
@@ -381,10 +391,14 @@ private fun LiveCameraScannerView(
                 Icon(
                     imageVector = Icons.Outlined.PhotoLibrary,
                     contentDescription = "Choose photo from gallery",
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.pick_photo))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.pick_photo),
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
 
             Button(
@@ -420,7 +434,9 @@ private fun LiveCameraScannerView(
                     )
                 },
                 enabled = !isCapturing,
+                contentPadding = PaddingValues(horizontal = 12.dp),
                 modifier = Modifier
+                    .weight(1.25f)
                     .height(56.dp)
                     .testTag("capture_scan_button"),
                 shape = RoundedCornerShape(18.dp),
@@ -439,15 +455,40 @@ private fun LiveCameraScannerView(
                     Icon(
                         imageVector = Icons.Outlined.CameraAlt,
                         contentDescription = "Scan Vehicle",
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = stringResource(R.string.capture_scan),
+                        text = "Scan",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
+            }
+
+            OutlinedButton(
+                onClick = onOpenManualSearch,
+                contentPadding = PaddingValues(horizontal = 10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(52.dp)
+                    .testTag("manual_search_button"),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.55f))
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Search,
+                    contentDescription = "Search by make, model and year",
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.manual_search_short),
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
     }
@@ -457,6 +498,7 @@ private fun LiveCameraScannerView(
 private fun CameraPermissionPromptView(
     onRequestPermission: () -> Unit,
     onPickFromGallery: () -> Unit,
+    onOpenManualSearch: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -500,7 +542,7 @@ private fun CameraPermissionPromptView(
                 color = SilverGreyText
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -510,7 +552,7 @@ private fun CameraPermissionPromptView(
                     onClick = onPickFromGallery,
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp)
+                        .height(50.dp)
                         .testTag("pick_photo_button"),
                     shape = RoundedCornerShape(14.dp),
                     border = BorderStroke(1.dp, SilverGreyText.copy(alpha = 0.5f)),
@@ -525,7 +567,7 @@ private fun CameraPermissionPromptView(
                     onClick = onRequestPermission,
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp)
+                        .height(50.dp)
                         .testTag("grant_camera_button"),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -541,17 +583,35 @@ private fun CameraPermissionPromptView(
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            OutlinedButton(
+                onClick = onOpenManualSearch,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("manual_search_prompt_button"),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.6f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = ElectricCyan)
+            ) {
+                Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(stringResource(R.string.manual_search_cta))
+            }
         }
     }
 }
 
 @Composable
 private fun AnalyzingVehicleView(
-    bitmap: Bitmap,
+    bitmap: Bitmap?,
+    customLabel: String?,
     modifier: Modifier = Modifier
 ) {
     var elapsedSeconds by remember { mutableStateOf(0) }
-    LaunchedEffect(bitmap) {
+    LaunchedEffect(bitmap, customLabel) {
         elapsedSeconds = 0
         while (true) {
             kotlinx.coroutines.delay(1_000L)
@@ -560,6 +620,7 @@ private fun AnalyzingVehicleView(
     }
 
     val statusText = when {
+        !customLabel.isNullOrBlank() -> if (elapsedSeconds >= 2) "$customLabel (${elapsedSeconds}s)" else customLabel
         elapsedSeconds < 4 -> stringResource(R.string.analyzing_vehicle)
         elapsedSeconds < 12 -> "Identifying make, model & valuation… (${elapsedSeconds}s)"
         else -> "Gathering maintenance & similar models… (${elapsedSeconds}s)"
@@ -571,16 +632,25 @@ private fun AnalyzingVehicleView(
             .background(CarbonBlack)
             .border(1.dp, ElectricCyan, RoundedCornerShape(24.dp))
     ) {
-        Image(
-            bitmap = bitmap.asImageBitmap(),
-            contentDescription = "Captured vehicle being analyzed",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = "Captured vehicle being analyzed",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Image(
+                painter = painterResource(id = R.drawable.img_scan_hero),
+                contentDescription = "Vehicle database lookup",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(CarbonBlack.copy(alpha = 0.45f))
+                .background(CarbonBlack.copy(alpha = 0.5f))
         )
         ScannerReticleOverlay(isScanning = true)
 
@@ -619,6 +689,7 @@ private fun ScanNoticeView(
     message: String,
     onRetry: () -> Unit,
     onPickFromGallery: () -> Unit,
+    onOpenManualSearch: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -682,6 +753,20 @@ private fun ScanNoticeView(
                         Text("Try Again")
                     }
                 }
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = onOpenManualSearch,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("manual_search_notice_button"),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.6f))
+                ) {
+                    Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(stringResource(R.string.manual_search_cta))
+                }
             }
         }
     }
@@ -740,7 +825,11 @@ private fun ScanResultContent(
             }
 
             Text(
-                text = if (vehicles.size > 1) "${vehicles.size} Vehicles Detected" else "Scan Result",
+                text = when {
+                    state.isManualLookup -> "Manual Lookup"
+                    vehicles.size > 1 -> "${vehicles.size} Vehicles Detected"
+                    else -> "Scan Result"
+                },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
@@ -777,33 +866,68 @@ private fun ScanResultContent(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Scanned Image Preview
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(170.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
-            ) {
-                Image(
-                    bitmap = state.previewBitmap.asImageBitmap(),
-                    contentDescription = "Scanned vehicle photo",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Surface(
-                    color = CarbonBlack.copy(alpha = 0.78f),
-                    shape = RoundedCornerShape(8.dp),
+            if (state.previewBitmap != null) {
+                // Scanned Image Preview
+                Box(
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(10.dp)
+                        .fillMaxWidth()
+                        .height(170.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
                 ) {
-                    Text(
-                        text = "AI VERIFIED",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ElectricCyan,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    Image(
+                        bitmap = state.previewBitmap.asImageBitmap(),
+                        contentDescription = "Scanned vehicle photo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
                     )
+                    Surface(
+                        color = CarbonBlack.copy(alpha = 0.78f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(10.dp)
+                    ) {
+                        Text(
+                            text = "AI VERIFIED",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ElectricCyan,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            } else {
+                Surface(
+                    color = CarbonBlack,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Outlined.Search,
+                                contentDescription = null,
+                                tint = ElectricCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "MANUAL SPEC LOOKUP",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ElectricCyan
+                            )
+                        }
+                        Text(
+                            text = "MODEL DATABASE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SilverGreyText
+                        )
+                    }
                 }
             }
 

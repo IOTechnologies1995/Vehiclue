@@ -29,6 +29,8 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.LocalGasStation
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -39,6 +41,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -74,6 +77,7 @@ fun SavedGarageScreen(
     onToggleStarred: (SavedVehicle) -> Unit,
     onDeleteVehicle: (SavedVehicle) -> Unit,
     onNavigateToScan: () -> Unit,
+    onOpenManualSearch: () -> Unit,
     onAccountClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -119,7 +123,9 @@ fun SavedGarageScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 FilterChip(
                     selected = garageFilter == GarageFilter.ALL,
@@ -147,6 +153,25 @@ fun SavedGarageScreen(
                         selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                     ),
                     modifier = Modifier.testTag("filter_starred_chip")
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                AssistChip(
+                    onClick = onOpenManualSearch,
+                    label = { Text("Lookup Model") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    colors = AssistChipDefaults.assistChipColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        labelColor = MaterialTheme.colorScheme.primary,
+                        leadingIconContentColor = MaterialTheme.colorScheme.primary
+                    ),
+                    border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.45f)),
+                    modifier = Modifier.testTag("garage_manual_search_button")
                 )
             }
         }
@@ -196,6 +221,7 @@ fun SavedGarageScreen(
                             onFilterChange(GarageFilter.ALL)
                         },
                         onScanClick = onNavigateToScan,
+                        onOpenManualSearch = onOpenManualSearch,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(20.dp)
@@ -401,6 +427,7 @@ private fun EmptyGarageView(
     isFiltered: Boolean,
     onClearFilters: () -> Unit,
     onScanClick: () -> Unit,
+    onOpenManualSearch: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -437,6 +464,7 @@ private fun EmptyGarageView(
         Button(
             onClick = if (isFiltered) onClearFilters else onScanClick,
             modifier = Modifier
+                .fillMaxWidth()
                 .height(50.dp)
                 .testTag("empty_scan_cta"),
             shape = RoundedCornerShape(14.dp),
@@ -449,6 +477,22 @@ private fun EmptyGarageView(
                 Spacer(modifier = Modifier.width(8.dp))
             }
             Text(if (isFiltered) "Reset Filters" else "Scan a Vehicle")
+        }
+        if (!isFiltered) {
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = onOpenManualSearch,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("empty_manual_search_cta"),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.6f))
+            ) {
+                Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(stringResource(R.string.manual_search_cta))
+            }
         }
     }
 }

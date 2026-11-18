@@ -18,4 +18,8 @@
     <string name="similar_vehicles">Similar Vehicles</string>
     <string name="empty_garage_title">Your Saved Garage is Empty</string>
     <string name="empty_garage_subtitle">Scan a vehicle on the Scan tab and tap Save Search to store market value, MPG, tire, oil, wiper, and battery specs here.</string>
+    <string name="manual_search_short">Search</string>
+    <string name="manual_search_cta">Search Make, Model &amp; Year</string>
+    <string name="manual_search_title">Manual Vehicle Lookup</string>
+    <string name="manual_search_subtitle">Enter a vehicle make, model, and year to retrieve market value, MPG, maintenance specs, and similar vehicles.</string>
 </resources>

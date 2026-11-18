@@ -60,6 +60,7 @@ import com.example.data.SavedVehicleRepository
 import com.example.data.VehicleAiRepository
 import com.example.firebase.configureAppCheck
 import com.example.ui.components.AccountMenuDialog
+import com.example.ui.components.ManualVehicleSearchSheet
 import com.example.ui.components.SimilarVehicleDetailSheet
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.SavedGarageScreen
@@ -174,6 +175,7 @@ private fun VehiclueMainShell(
 
     val snackbarHostState = remember { SnackbarHostState() }
     var showAccountDialog by remember { mutableStateOf(false) }
+    var showManualSearchSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(toastMessage) {
         val msg = toastMessage
@@ -193,6 +195,24 @@ private fun VehiclueMainShell(
             onDismiss = { showAccountDialog = false }
         )
     }
+
+    ManualVehicleSearchSheet(
+        visible = showManualSearchSheet,
+        onDismiss = { showManualSearchSheet = false },
+        onSubmitSearch = { year, make, model ->
+            showManualSearchSheet = false
+            viewModel.searchVehicleManually(year, make, model)
+            if (currentRoute != VehiclueRoutes.SCAN) {
+                navController.navigate(VehiclueRoutes.SCAN) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        saveState = true
+                    }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            }
+        }
+    )
 
     SimilarVehicleDetailSheet(
         state = similarLookupState,
@@ -340,6 +360,7 @@ private fun VehiclueMainShell(
                             onSelectDetectedVehicle = { idx -> viewModel.selectDetectedVehicle(idx) },
                             onSaveVehicle = { vehicle, note -> viewModel.saveDetectedVehicle(vehicle, note) },
                             onInspectSimilarVehicle = { sim -> viewModel.inspectSimilarVehicle(sim) },
+                            onOpenManualSearch = { showManualSearchSheet = true },
                             onResetScan = { viewModel.resetScan() },
                             onAccountClick = { showAccountDialog = true }
                         )
@@ -367,6 +388,7 @@ private fun VehiclueMainShell(
                                     restoreState = true
                                 }
                             },
+                            onOpenManualSearch = { showManualSearchSheet = true },
                             onAccountClick = { showAccountDialog = true }
                         )
                     }

@@ -28,11 +28,15 @@ import kotlinx.coroutines.launch
 
 sealed interface ScanUiState {
     data object Idle : ScanUiState
-    data class Analyzing(val previewBitmap: Bitmap) : ScanUiState
+    data class Analyzing(
+        val previewBitmap: Bitmap?,
+        val analyzingLabel: String? = null
+    ) : ScanUiState
     data class ResultReady(
-        val previewBitmap: Bitmap,
+        val previewBitmap: Bitmap?,
         val scanResult: VehicleScanResult,
-        val selectedIndex: Int = 0
+        val selectedIndex: Int = 0,
+        val isManualLookup: Boolean = false
     ) : ScanUiState
     data class NoVehicleFound(val previewBitmap: Bitmap, val notice: String) : ScanUiState
     data class Error(val previewBitmap: Bitmap?, val message: String) : ScanUiState
@@ -156,6 +160,60 @@ class VehiclueViewModel(
                 _scanState.value = ScanUiState.Error(
                     bitmap,
                     e.localizedMessage ?: "Failed to analyze vehicle photo."
+                )
+            }
+        }
+    }
+
+    fun searchVehicleManually(year: String, make: String, model: String) {
+        val cleanYear = year.trim()
+        val cleanMake = make.trim()
+        val cleanModel = model.trim()
+        if (cleanMake.isBlank() || cleanModel.isBlank()) return
+
+        val label = listOf(cleanYear, cleanMake, cleanModel)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+
+        scanJob?.cancel()
+        scanJob = viewModelScope.launch {
+            _scanState.value = ScanUiState.Analyzing(
+                previewBitmap = null,
+                analyzingLabel = "Looking up $label…"
+            )
+            try {
+                val detected = aiRepository.lookupVehicleSpecs(
+                    make = cleanMake,
+                    model = cleanModel,
+                    year = cleanYear
+                ).let { spec ->
+                    spec.copy(confidence = "Manual Lookup")
+                }
+                val result = VehicleScanResult(
+                    isVehicleDetected = true,
+                    scanNotice = "",
+                    detectedVehicles = listOf(detected)
+                )
+                _scanState.value = ScanUiState.ResultReady(
+                    previewBitmap = null,
+                    scanResult = result,
+                    selectedIndex = 0,
+                    isManualLookup = true
+                )
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Manual vehicle lookup timed out", e)
+                val seconds = VEHICLE_SCAN_TIMEOUT_MS / 1000L
+                _scanState.value = ScanUiState.Error(
+                    previewBitmap = null,
+                    message = "Lookup for $label timed out after $seconds seconds. Check your connection and try again."
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Manual vehicle lookup failed", e)
+                _scanState.value = ScanUiState.Error(
+                    previewBitmap = null,
+                    message = e.localizedMessage ?: "Failed to load specifications for $label."
                 )
             }
         }

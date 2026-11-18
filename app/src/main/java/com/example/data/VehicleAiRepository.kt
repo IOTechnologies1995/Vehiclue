@@ -153,10 +153,18 @@ class VehicleAiRepository {
 
     suspend fun lookupVehicleSpecs(make: String, model: String, year: String): DetectedVehicle {
         val startMs = System.currentTimeMillis()
+        val cleanMake = make.trim()
+        val cleanModel = model.trim()
+        val cleanYear = year.trim()
+        val vehicleQuery = if (cleanYear.isNotBlank()) {
+            "$cleanYear $cleanMake $cleanModel"
+        } else {
+            "latest model year $cleanMake $cleanModel"
+        }
         val prompt = """
             Provide concise automotive market value, fuel efficiency, maintenance specs, and 2 to 3 similar vehicles for:
-            $year $make $model.
-            Include OEM tire size, engine oil viscosity & capacity (or Electric Drive note for EVs), wiper blade sizes & connector, 12V battery group & CCA, US market value range, and City/Hwy/Combined MPG (or MPGe).
+            $vehicleQuery.
+            Include the resolved model year, trim/body style, OEM tire size, engine oil viscosity & capacity (or Electric Drive note for EVs), wiper blade sizes & connector, 12V battery group & CCA, US market value range, and City/Hwy/Combined MPG (or MPGe).
         """.trimIndent()
 
         val rawJson = withTimeout(VEHICLE_SCAN_TIMEOUT_MS) {
@@ -174,12 +182,15 @@ class VehicleAiRepository {
         }
 
         return try {
-            parseDetectedVehicle(JSONObject(rawJson))
+            val parsed = parseDetectedVehicle(JSONObject(rawJson))
+            parsed.copy(
+                confidence = parsed.confidence.ifBlank { "Spec Lookup" }
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Failed to parse similar vehicle JSON: ${rawJson.take(300)}", e)
-            throw IllegalStateException("Could not load specifications for $year $make $model.")
+            throw IllegalStateException("Could not load specifications for $vehicleQuery.")
         }
     }
 
