@@ -7,7 +7,12 @@ import com.example.model.SimilarVehicle
 import com.example.model.VehicleScanResult
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.FirebaseAIException
+import com.google.firebase.ai.type.PromptBlockedException
+import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.ResponseStoppedException
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.SerializationException
 import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
@@ -18,12 +23,14 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 private const val TAG = "VehicleAiRepo"
-const val VEHICLE_SCAN_TIMEOUT_MS = 90_000L
+const val VEHICLE_SCAN_TIMEOUT_MS = 60_000L
 private const val MAX_IMAGE_DIM = 768
+private const val JPEG_QUALITY = 82
 
 class VehicleAiRepository {
 
@@ -86,12 +93,12 @@ class VehicleAiRepository {
 
     private val lookupModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = "gemini-3.8-flash",
+            modelName = "gemini-3.5-flash-lite",
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = detectedVehicleSchema
                 thinkingConfig = thinkingConfig {
-                    thinkingLevel = ThinkingLevel.LOW
+                    thinkingLevel = ThinkingLevel.MINIMAL
                 }
             }
         )
@@ -99,10 +106,14 @@ class VehicleAiRepository {
 
     suspend fun scanVehicleImage(bitmap: Bitmap): VehicleScanResult {
         val startMs = System.currentTimeMillis()
-        val scaledBitmap = withContext(Dispatchers.Default) {
-            downscaleIfNeeded(bitmap)
+        val jpegBytes = withContext(Dispatchers.Default) {
+            val scaledBitmap = downscaleIfNeeded(bitmap)
+            ByteArrayOutputStream().use { out ->
+                scaledBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+                out.toByteArray()
+            }
         }
-        Log.d(TAG, "Starting scan with bitmap ${scaledBitmap.width}x${scaledBitmap.height}")
+        Log.d(TAG, "Starting scan with JPEG payload ${jpegBytes.size / 1024} KB")
 
         val prompt = """
             Identify the primary visible motor vehicle in this photo (or up to 2 if multiple vehicles are clearly prominent in the foreground).
@@ -114,28 +125,17 @@ class VehicleAiRepository {
             - 2 to 3 similar vehicles in the same segment with brief reasons, market values, and fuel efficiency.
         """.trimIndent()
 
-        val rawJson = withTimeout(VEHICLE_SCAN_TIMEOUT_MS) {
-            val builder = StringBuilder()
-            var loggedFirstChunk = false
-            scanModel.generateContentStream(
+        val response = withTimeout(VEHICLE_SCAN_TIMEOUT_MS) {
+            scanModel.generateContent(
                 content {
-                    image(scaledBitmap)
+                    inlineData(jpegBytes, "image/jpeg")
                     text(prompt)
                 }
-            ).collect { chunk ->
-                val text = chunk.text.orEmpty()
-                if (text.isNotEmpty()) {
-                    if (!loggedFirstChunk) {
-                        loggedFirstChunk = true
-                        Log.d(TAG, "First scan chunk arrived in ${System.currentTimeMillis() - startMs}ms")
-                    }
-                    builder.append(text)
-                }
-            }
-            builder.toString().trim()
+            )
         }
 
-        Log.d(TAG, "Vehicle scan stream completed in ${System.currentTimeMillis() - startMs}ms (${rawJson.length} chars)")
+        val rawJson = response.text?.trim().orEmpty()
+        Log.d(TAG, "Vehicle scan completed in ${System.currentTimeMillis() - startMs}ms (${rawJson.length} chars)")
 
         if (rawJson.isBlank()) {
             throw IllegalStateException("Vehicle scanner returned an empty response.")
@@ -147,7 +147,7 @@ class VehicleAiRepository {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Failed to parse vehicle scan JSON: ${rawJson.take(300)}", e)
-            throw IllegalStateException("Could not parse vehicle details. Please try scanning again.")
+            throw IllegalStateException("Could not parse vehicle details (${e.message ?: "invalid JSON"}).", e)
         }
     }
 
@@ -167,79 +167,28 @@ class VehicleAiRepository {
             Include the resolved model year, trim/body style, OEM tire size, engine oil viscosity & capacity (or Electric Drive note for EVs), wiper blade sizes & connector, 12V battery group & CCA, US market value range, and City/Hwy/Combined MPG (or MPGe).
         """.trimIndent()
 
-        val rawJson = withTimeout(VEHICLE_SCAN_TIMEOUT_MS) {
-            val builder = StringBuilder()
-            lookupModel.generateContentStream(prompt).collect { chunk ->
-                builder.append(chunk.text.orEmpty())
-            }
-            builder.toString().trim()
+        val response = withTimeout(VEHICLE_SCAN_TIMEOUT_MS) {
+            lookupModel.generateContent(prompt)
         }
 
-        Log.d(TAG, "Vehicle lookup completed in ${System.currentTimeMillis() - startMs}ms")
+        val rawJson = response.text?.trim().orEmpty()
+        Log.d(TAG, "Vehicle lookup completed in ${System.currentTimeMillis() - startMs}ms (${rawJson.length} chars)")
 
         if (rawJson.isBlank()) {
-            throw IllegalStateException("Model returned an empty specification response.")
+            throw IllegalStateException("Vehicle lookup returned an empty response for $vehicleQuery.")
         }
 
         return try {
-            val parsed = parseDetectedVehicle(JSONObject(rawJson))
-            parsed.copy(
-                confidence = parsed.confidence.ifBlank { "Spec Lookup" }
-            )
+            parseLookupVehicle(rawJson)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to parse similar vehicle JSON: ${rawJson.take(300)}", e)
-            throw IllegalStateException("Could not load specifications for $vehicleQuery.")
+            Log.e(TAG, "Failed to parse vehicle lookup JSON: ${rawJson.take(300)}", e)
+            throw IllegalStateException(
+                "Could not parse specifications for $vehicleQuery (${e.message ?: "invalid JSON"}).",
+                e
+            )
         }
-    }
-
-    private fun parseScanResult(jsonString: String): VehicleScanResult {
-        val root = JSONObject(jsonString)
-        val isDetected = root.optBoolean("isVehicleDetected", false)
-        val scanNotice = root.optString("scanNotice", "")
-        val vehiclesArray = root.optJSONArray("detectedVehicles") ?: JSONArray()
-        val vehicles = (0 until vehiclesArray.length()).mapNotNull { idx ->
-            vehiclesArray.optJSONObject(idx)?.let(::parseDetectedVehicle)
-        }
-        return VehicleScanResult(
-            isVehicleDetected = isDetected && vehicles.isNotEmpty(),
-            scanNotice = scanNotice,
-            detectedVehicles = vehicles
-        )
-    }
-
-    private fun parseDetectedVehicle(obj: JSONObject): DetectedVehicle {
-        val similarArr = obj.optJSONArray("similarVehicles") ?: JSONArray()
-        val similarList = (0 until similarArr.length()).mapNotNull { idx ->
-            similarArr.optJSONObject(idx)?.let { item ->
-                SimilarVehicle(
-                    make = item.optString("make", ""),
-                    model = item.optString("model", ""),
-                    year = item.optString("year", ""),
-                    reason = item.optString("reason", ""),
-                    estimatedMarketValue = item.optString("estimatedMarketValue", ""),
-                    fuelEfficiency = item.optString("fuelEfficiency", "")
-                )
-            }
-        }
-
-        return DetectedVehicle(
-            make = obj.optString("make", "Unknown"),
-            model = obj.optString("model", "Vehicle"),
-            year = obj.optString("year", "Unknown"),
-            trim = obj.optString("trim", ""),
-            confidence = obj.optString("confidence", ""),
-            estimatedMarketValue = obj.optString("estimatedMarketValue", "Unavailable"),
-            fuelEfficiency = obj.optString("fuelEfficiency", "Unavailable"),
-            fuelType = obj.optString("fuelType", ""),
-            tireSize = obj.optString("tireSize", "Unavailable"),
-            oilType = obj.optString("oilType", "Unavailable"),
-            wiperType = obj.optString("wiperType", "Unavailable"),
-            batteryType = obj.optString("batteryType", "Unavailable"),
-            summary = obj.optString("summary", ""),
-            similarVehicles = similarList
-        )
     }
 
     private fun downscaleIfNeeded(bitmap: Bitmap): Bitmap {
@@ -249,5 +198,104 @@ class VehicleAiRepository {
         val targetW = (bitmap.width * scale).roundToInt().coerceAtLeast(1)
         val targetH = (bitmap.height * scale).roundToInt().coerceAtLeast(1)
         return Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+    }
+
+    companion object {
+        internal fun parseScanResult(jsonString: String): VehicleScanResult {
+            val root = JSONObject(jsonString.trim())
+            val isDetected = root.optBoolean("isVehicleDetected", false)
+            val scanNotice = root.optCleanString("scanNotice", "")
+            val vehiclesArray = root.optJSONArray("detectedVehicles") ?: JSONArray()
+            val vehicles = (0 until vehiclesArray.length()).mapNotNull { idx ->
+                vehiclesArray.optJSONObject(idx)?.let(::parseDetectedVehicle)
+            }
+            return VehicleScanResult(
+                isVehicleDetected = isDetected && vehicles.isNotEmpty(),
+                scanNotice = scanNotice,
+                detectedVehicles = vehicles
+            )
+        }
+
+        internal fun parseLookupVehicle(jsonString: String): DetectedVehicle {
+            val parsed = parseDetectedVehicle(JSONObject(jsonString.trim()))
+            return parsed.copy(
+                confidence = parsed.confidence.ifBlank { "Spec Lookup" }
+            )
+        }
+
+        internal fun parseDetectedVehicle(obj: JSONObject): DetectedVehicle {
+            val similarArr = obj.optJSONArray("similarVehicles") ?: JSONArray()
+            val similarList = (0 until similarArr.length()).mapNotNull { idx ->
+                similarArr.optJSONObject(idx)?.let { item ->
+                    SimilarVehicle(
+                        make = item.optCleanString("make", ""),
+                        model = item.optCleanString("model", ""),
+                        year = item.optCleanString("year", ""),
+                        reason = item.optCleanString("reason", ""),
+                        estimatedMarketValue = item.optCleanString("estimatedMarketValue", ""),
+                        fuelEfficiency = item.optCleanString("fuelEfficiency", "")
+                    )
+                }
+            }
+
+            return DetectedVehicle(
+                make = obj.optCleanString("make", "Unknown"),
+                model = obj.optCleanString("model", "Vehicle"),
+                year = obj.optCleanString("year", "Unknown"),
+                trim = obj.optCleanString("trim", ""),
+                confidence = obj.optCleanString("confidence", ""),
+                estimatedMarketValue = obj.optCleanString("estimatedMarketValue", "Unavailable"),
+                fuelEfficiency = obj.optCleanString("fuelEfficiency", "Unavailable"),
+                fuelType = obj.optCleanString("fuelType", ""),
+                tireSize = obj.optCleanString("tireSize", "Unavailable"),
+                oilType = obj.optCleanString("oilType", "Unavailable"),
+                wiperType = obj.optCleanString("wiperType", "Unavailable"),
+                batteryType = obj.optCleanString("batteryType", "Unavailable"),
+                summary = obj.optCleanString("summary", ""),
+                similarVehicles = similarList
+            )
+        }
+
+        private fun JSONObject.optCleanString(key: String, fallback: String): String {
+            if (!has(key) || isNull(key)) return fallback
+            val raw = optString(key, "").trim()
+            return if (raw.isEmpty() || raw.equals("null", ignoreCase = true)) fallback else raw
+        }
+
+        internal fun formatAiError(actionLabel: String, error: Throwable): String {
+            return when (error) {
+                is RequestTimeoutException ->
+                    "$actionLabel timed out waiting for the AI service. Please try again."
+                is PromptBlockedException ->
+                    "$actionLabel was blocked by safety filters. Try a clearer vehicle photo or query."
+                is ResponseStoppedException ->
+                    error.message?.takeIf { it.isNotBlank() }
+                        ?: "$actionLabel stopped before completing. Please try again."
+                is SerializationException ->
+                    "$actionLabel received an unreadable response from the server (${error.localizedMessage ?: "serialization error"})."
+                is FirebaseAIException -> {
+                    val primary = error.localizedMessage?.trim().orEmpty()
+                    val causeMsg = error.cause?.localizedMessage?.trim().orEmpty()
+                    when {
+                        primary.isNotBlank() && causeMsg.isNotBlank() && !primary.contains(causeMsg) ->
+                            "$primary ($causeMsg)"
+                        primary.isNotBlank() -> primary
+                        causeMsg.isNotBlank() -> causeMsg
+                        else -> "$actionLabel failed (${error.javaClass.simpleName})."
+                    }
+                }
+                else -> {
+                    val msg = error.localizedMessage?.trim().orEmpty()
+                    val causeMsg = error.cause?.localizedMessage?.trim().orEmpty()
+                    when {
+                        msg.isNotBlank() && causeMsg.isNotBlank() && !msg.contains(causeMsg) ->
+                            "$msg ($causeMsg)"
+                        msg.isNotBlank() -> msg
+                        causeMsg.isNotBlank() -> causeMsg
+                        else -> "$actionLabel failed (${error.javaClass.simpleName})."
+                    }
+                }
+            }
+        }
     }
 }

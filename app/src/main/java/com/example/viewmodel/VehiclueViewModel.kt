@@ -159,7 +159,7 @@ class VehiclueViewModel(
                 Log.e(TAG, "Vehicle scan failed", e)
                 _scanState.value = ScanUiState.Error(
                     bitmap,
-                    e.localizedMessage ?: "Failed to analyze vehicle photo."
+                    VehicleAiRepository.formatAiError("Vehicle scan", e)
                 )
             }
         }
@@ -213,7 +213,7 @@ class VehiclueViewModel(
                 Log.e(TAG, "Manual vehicle lookup failed", e)
                 _scanState.value = ScanUiState.Error(
                     previewBitmap = null,
-                    message = e.localizedMessage ?: "Failed to load specifications for $label."
+                    message = VehicleAiRepository.formatAiError("Lookup for $label", e)
                 )
             }
         }
@@ -285,7 +285,7 @@ class VehiclueViewModel(
                 Log.e(TAG, "Similar vehicle lookup failed", e)
                 _similarLookupState.value = SimilarLookupState.Error(
                     title,
-                    e.localizedMessage ?: "Failed to load specs for $title."
+                    VehicleAiRepository.formatAiError("Lookup for $title", e)
                 )
             }
         }
