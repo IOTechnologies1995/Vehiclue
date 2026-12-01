@@ -18,6 +18,7 @@ import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -78,7 +79,7 @@ class VehicleAiRepository {
         )
     )
 
-    private val scanModel by lazy {
+    private val advancedScanModel by lazy {
         Firebase.ai.generativeModel(
             modelName = "gemini-3.8-flash",
             generationConfig = generationConfig {
@@ -86,6 +87,19 @@ class VehicleAiRepository {
                 responseSchema = scanResponseSchema
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = ThinkingLevel.LOW
+                }
+            }
+        )
+    }
+
+    private val scanModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = scanResponseSchema
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
                 }
             }
         )
@@ -125,13 +139,27 @@ class VehicleAiRepository {
             - 2 to 3 similar vehicles in the same segment with brief reasons, market values, and fuel efficiency.
         """.trimIndent()
 
-        val response = withTimeout(VEHICLE_SCAN_TIMEOUT_MS) {
-            scanModel.generateContent(
-                content {
-                    inlineData(jpegBytes, "image/jpeg")
-                    text(prompt)
-                }
-            )
+        val request = content {
+            inlineData(jpegBytes, "image/jpeg")
+            text(prompt)
+        }
+        val response = try {
+            withTimeout(25_000L) { scanModel.generateContent(request) }
+        } catch (e: TimeoutCancellationException) {
+            Log.w(TAG, "Primary scan timed out; trying advanced fallback.")
+            withTimeout(30_000L) { advancedScanModel.generateContent(request) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val msg = generateSequence<Throwable>(e) { it.cause }
+                .joinToString(" ") { it.message.orEmpty() }.lowercase()
+            if (e !is RequestTimeoutException && listOf(
+                    "high demand", "overloaded", "unavailable", "503", "429", "quota",
+                    "resource exhausted", "resource_exhausted", "too many requests",
+                    "timeout", "timed out", "unsupported", "not supported"
+                ).none { msg.contains(it) }) throw e
+            Log.w(TAG, "Primary scan unavailable; trying advanced fallback.")
+            withTimeout(30_000L) { advancedScanModel.generateContent(request) }
         }
 
         val rawJson = response.text?.trim().orEmpty()
